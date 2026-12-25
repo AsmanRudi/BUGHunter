@@ -70,7 +70,7 @@ export class ReportingEngine {
         report += `- **Tanggal Ditemukan:** ${new Date(finding.createdAt).toLocaleString()}\n\n`;
         report += `**Deskripsi:**\n${finding.description}\n\n`;
         if (finding.evidence) {
-          report += `**Bukti (Evidence):**\n\`\`\`\n${finding.evidence}\n\`\`\`\n\n`;
+          report += `**Bukti (Evidence):**\n\`\`\`\n${finding.evidence.replace(/```/g, "'''")}\n\`\`\`\n\n`;
         }
       });
     }

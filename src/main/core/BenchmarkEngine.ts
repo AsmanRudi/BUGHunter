@@ -40,37 +40,9 @@ export class BenchmarkEngine {
   }
 
   /**
-   * Runs a simulated OWASP Benchmark integration test.
+   * Accuracy results require a real, versioned benchmark dataset and scanner integration.
    */
-  public static async runOwaspBenchmark(targetUrl: string): Promise<any> {
-    const memBefore = this.getMemoryUsageMB();
-    const start = performance.now();
-
-    // Simulating benchmark process
-    await new Promise(resolve => setTimeout(resolve, 3000));
-
-    const end = performance.now();
-    const memAfter = this.getMemoryUsageMB();
-
-    // Mock results representing a standard OWASP Benchmark output for a specific engine
-    const results = {
-      target: targetUrl,
-      durationMs: end - start,
-      memoryDeltaMB: memAfter.heapUsed - memBefore.heapUsed,
-      score: {
-        truePositives: 85,  // Found the vulnerability correctly
-        falsePositives: 12, // Flagged safe code as vulnerable
-        trueNegatives: 88,  // Correctly ignored safe code
-        falseNegatives: 15, // Missed an actual vulnerability
-      },
-      categories: {
-        'Command Injection': { tp: 95, fp: 5, fn: 5 },
-        'SQL Injection': { tp: 90, fp: 10, fn: 10 },
-        'XSS': { tp: 80, fp: 15, fn: 20 },
-        'Path Traversal': { tp: 75, fp: 20, fn: 25 },
-      }
-    };
-
-    return results;
+  public static async runOwaspBenchmark(_targetUrl: string): Promise<never> {
+    throw new Error('OWASP Benchmark belum terintegrasi; skor akurasi tidak tersedia.');
   }
 }

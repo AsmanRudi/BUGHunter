@@ -1,4 +1,10 @@
 import React, { useEffect, useState } from 'react';
+import { groupFindings, type FindingGroup } from '../lib/findingGrouping';
+
+const getEvidenceUrls = (items: any[]) => Array.from(new Set(items.flatMap(item => {
+  const matches = item.evidence?.matchAll(/^URL: (.+)$/gm);
+  return matches ? Array.from(matches, (match: RegExpMatchArray) => match[1]) : [];
+})));
 
 export const Findings = () => {
   const [findings, setFindings] = useState<any[]>([]);
@@ -48,20 +54,27 @@ export const Findings = () => {
     }
   };
 
-  const handleRetest = async (finding: any) => {
-    const nextStatus = finding.status === 'FIXED' ? 'STILL_PRESENT' : 'FIXED';
-    setRetestingId(finding.id);
+  const handleRetest = async (group: FindingGroup<any>) => {
+    const records = group.findings;
+    const results = new Map<string, string>();
+    const problems = new Set<string>();
+    setRetestingId(group.key);
     try {
-      const res = await window.electronAPI.retestFinding(finding.id, nextStatus);
-      if (res.success) {
-        setFindings(findings.map(f => f.id === finding.id ? { ...f, status: nextStatus } : f));
-      } else {
-        alert('Gagal memperbarui status: ' + res.reason);
+      for (const finding of records) {
+        const res = await window.electronAPI.retestFinding(finding.id);
+        if (res.success && res.status) results.set(finding.id, res.status);
+        else problems.add(res.reason || 'Uji ulang gagal.');
       }
     } catch (e: any) {
-      alert('Error: ' + e.message);
+      problems.add(e.message);
     } finally {
+      setFindings(current => current.map(f => results.has(f.id) ? { ...f, status: results.get(f.id) } : f));
       setRetestingId(null);
+      const present = [...results.values()].filter(s => s === 'STILL_PRESENT').length;
+      alert([
+        results.size ? `Diuji ulang: ${present} masih ada, ${results.size - present} sudah diperbaiki.` : '',
+        ...problems
+      ].filter(Boolean).join('\n'));
     }
   };
 
@@ -88,6 +101,7 @@ export const Findings = () => {
     if (filterSeverity !== 'ALL' && f.severity !== filterSeverity) return false;
     return true;
   });
+  const findingGroups = groupFindings(filteredFindings);
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
@@ -148,24 +162,45 @@ export const Findings = () => {
 
         <div className="md:col-span-2 space-y-4">
           <h3 className="font-semibold text-lg flex items-center gap-2">
-            Isu yang Ditemukan
-            <span className="text-xs bg-secondary px-2 py-1 rounded-full">{filteredFindings.length}</span>
+            Isu Unik yang Ditemukan
+            <span className="text-xs bg-secondary px-2 py-1 rounded-full">{findingGroups.length}</span>
           </h3>
+          <p className="text-xs text-muted-foreground">
+            Jumlah menunjukkan kelompok per target, bukan banyaknya endpoint; bukti endpoint tersedia di detail.
+          </p>
 
           <div className="space-y-4 max-h-[700px] overflow-y-auto pr-2">
-            {filteredFindings.length === 0 ? (
+            {findingGroups.length === 0 ? (
               <div className="p-8 text-center text-muted-foreground border border-dashed rounded-xl">
                 Tidak ada temuan yang cocok dengan filter saat ini.
               </div>
             ) : (
-              filteredFindings.map(f => (
-                <div key={f.id} className="p-4 border rounded-xl bg-card shadow-sm hover:border-primary/40 transition-colors">
+              findingGroups.map(group => {
+                const f = group.findings[0];
+                const evidenceUrls = getEvidenceUrls(group.findings);
+                const groupedEvidence = Array.from(new Set(
+                  group.findings.map(finding => finding.evidence).filter(Boolean)
+                )).join('\n---\n');
+                const hasMultipleEvidence = group.findings.length > 1 || evidenceUrls.length > 1;
+
+                return (
+                <div key={group.key} className="p-4 border rounded-xl bg-card shadow-sm hover:border-primary/40 transition-colors">
                   <div className="flex justify-between items-start mb-2">
                     <div>
                       <h4 className="font-bold text-base text-primary">{f.title}</h4>
                       <p className="text-xs text-muted-foreground mt-1 font-mono">
-                        Target: {f.scan?.target?.url || 'Unknown'} | Project: {f.scan?.target?.project?.name || 'Unknown'}
+                        Target: {f.scan?.target?.url || 'Unknown'} | Project: {f.scan?.target?.asset?.project?.name || 'Unknown'}
                       </p>
+                      {group.findings.length > 1 && (
+                        <p className="text-xs text-muted-foreground mt-1">
+                          Digabung dari {group.findings.length} temuan tersimpan dengan jenis yang sama.
+                        </p>
+                      )}
+                      {evidenceUrls.length > 1 && (
+                        <p className="text-xs text-muted-foreground mt-1">
+                          Terdeteksi pada {evidenceUrls.length} endpoint.
+                        </p>
+                      )}
                     </div>
                     <span className={`text-xs px-2 py-1 rounded border font-semibold tracking-wide
                       ${f.severity === 'CRITICAL' || f.severity === 'HIGH' ? 'bg-red-500/10 text-red-500 border-red-500/20' : 
@@ -180,10 +215,29 @@ export const Findings = () => {
                   <p className="text-sm text-muted-foreground mt-3 leading-relaxed">
                     {f.description}
                   </p>
-                  {f.evidence && (
-                    <div className="mt-4 p-3 bg-background border rounded-lg font-mono text-xs overflow-x-auto text-muted-foreground">
-                      <pre>{f.evidence}</pre>
-                    </div>
+                  {groupedEvidence && (
+                    hasMultipleEvidence ? (
+                      <details className="mt-4 text-xs">
+                        <summary className="cursor-pointer text-primary">Lihat bukti lengkap</summary>
+                        <div className="mt-2 p-3 bg-background border rounded-lg font-mono overflow-x-auto text-muted-foreground">
+                          <pre>{groupedEvidence}</pre>
+                        </div>
+                      </details>
+                    ) : (
+                      <div className="mt-4 p-3 bg-background border rounded-lg font-mono text-xs overflow-x-auto text-muted-foreground">
+                        <pre>{groupedEvidence}</pre>
+                      </div>
+                    )
+                  )}
+                  {evidenceUrls.length > 1 && (
+                    <details className="mt-3 text-xs">
+                      <summary className="cursor-pointer text-primary">
+                        Lihat {evidenceUrls.length} endpoint terdampak
+                      </summary>
+                      <ul className="mt-2 space-y-1 pl-4 list-disc font-mono break-all">
+                        {evidenceUrls.map(url => <li key={url}>{url}</li>)}
+                      </ul>
+                    </details>
                   )}
                   <div className="mt-4 pt-4 border-t flex justify-between items-center">
                     <div className="text-xs">
@@ -192,19 +246,20 @@ export const Findings = () => {
                     
                     <div className="flex items-center gap-2">
                       <button
-                        onClick={() => handleRetest(f)}
-                        disabled={retestingId === f.id}
+                        onClick={() => handleRetest(group)}
+                        disabled={retestingId === group.key}
                         className="px-3 py-1 bg-secondary hover:bg-secondary/80 text-foreground rounded text-xs font-medium disabled:opacity-50 flex items-center gap-1"
                       >
-                        {retestingId === f.id ? 'Memproses...' : '🔄 Retest / Toggle Status'}
+                        {retestingId === group.key ? 'Memproses...' : `🔄 Retest ${group.findings.length > 1 ? `(${group.findings.length})` : ''}`}
                       </button>
                       
                       <button
                         onClick={() => handleAiAnalysis(f)}
                         disabled={analyzingId === f.id}
+                        title={group.findings.length > 1 ? 'Analisis memakai bukti dari satu endpoint pertama.' : undefined}
                         className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs font-medium disabled:opacity-50 flex items-center gap-1 shadow-sm"
                       >
-                        {analyzingId === f.id ? 'Menganalisis...' : '✨ AI Analysis'}
+                          {analyzingId === f.id ? 'Menganalisis...' : '✨ AI Analysis'}
                       </button>
                     </div>
                   </div>
@@ -213,7 +268,8 @@ export const Findings = () => {
                     Ditemukan pada: {new Date(f.createdAt).toLocaleString()}
                   </div>
                 </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>

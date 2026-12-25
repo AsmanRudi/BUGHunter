@@ -21,4 +21,9 @@ describe('BenchmarkEngine', () => {
     
     expect(result).toBe(100000);
   });
+
+  it('should not report fabricated OWASP accuracy scores', async () => {
+    await expect(BenchmarkEngine.runOwaspBenchmark('http://localhost:8080/owasp-benchmark'))
+      .rejects.toThrow('OWASP Benchmark belum terintegrasi');
+  });
 });

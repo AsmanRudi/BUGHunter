@@ -6,23 +6,27 @@ export interface AnalyzerFinding {
   description: string;
   remediation?: string;
   evidence?: string;
+  url?: string;
+  method?: string;
+  parameter?: string;
+  fingerprintScope?: 'TARGET' | 'ENDPOINT';
 }
 
 export class HeaderAnalyzer {
-  public static analyze(headers: Record<string, string | string[] | undefined>): AnalyzerFinding[] {
+  public static analyze(headers: Record<string, string | string[] | undefined>, isHttps: boolean): AnalyzerFinding[] {
     const findings: AnalyzerFinding[] = [];
     const getHeader = (name: string) => {
       const key = Object.keys(headers).find(k => k.toLowerCase() === name.toLowerCase());
       return key ? headers[key] : undefined;
     };
 
-    if (!getHeader('Strict-Transport-Security')) {
+    if (isHttps && !getHeader('Strict-Transport-Security')) {
       findings.push({
         title: 'Missing Strict-Transport-Security Header',
         severity: 'LOW',
-        confidence: 'CERTAIN',
-        status: 'CONFIRMED',
-        description: 'The server did not return a Strict-Transport-Security (HSTS) header. This leaves the application vulnerable to downgrade attacks.',
+        confidence: 'FIRM',
+        status: 'POTENTIAL',
+        description: 'The HTTPS response did not include Strict-Transport-Security. This is a transport-hardening gap; it does not by itself prove a downgrade vulnerability.',
         remediation: 'Set the Strict-Transport-Security header on the server with an appropriate max-age value.',
       });
     }
@@ -62,13 +66,13 @@ export class HeaderAnalyzer {
     }
 
     const serverHeader = getHeader('Server');
-    if (serverHeader) {
+    if (serverHeader && /\b[\w.-]+\/\d+(?:\.\d+)*\b/.test(String(serverHeader))) {
       findings.push({
         title: 'Server Header Disclosure',
         severity: 'INFORMATIONAL',
         confidence: 'CERTAIN',
         status: 'CONFIRMED',
-        description: 'The Server header is present, which might disclose the server software version and help attackers find specific exploits.',
+        description: 'The Server header discloses a software version, which may help identify outdated components.',
         remediation: 'Configure the web server to remove or obfuscate the Server header.',
         evidence: `Server: ${serverHeader}`
       });
@@ -84,19 +88,6 @@ export class HeaderAnalyzer {
         description: 'The X-Powered-By header is present, disclosing the underlying framework or technology stack.',
         remediation: 'Disable the X-Powered-By header in the application framework settings.',
         evidence: `X-Powered-By: ${xPoweredBy}`
-      });
-    }
-
-    const acao = getHeader('Access-Control-Allow-Origin');
-    if (acao === '*') {
-      findings.push({
-        title: 'Overly Permissive CORS (Access-Control-Allow-Origin: *)',
-        severity: 'MEDIUM',
-        confidence: 'FIRM',
-        status: 'POTENTIAL',
-        description: 'The CORS policy allows any origin to access the resource, which can lead to data leakage if sensitive endpoints are exposed without credentials.',
-        remediation: 'Configure CORS to only trust specific, necessary origins. Avoid using a wildcard (*).',
-        evidence: 'Access-Control-Allow-Origin: *'
       });
     }
 

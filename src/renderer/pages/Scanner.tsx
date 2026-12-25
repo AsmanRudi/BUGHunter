@@ -1,5 +1,33 @@
 import React, { useEffect, useState } from 'react';
 
+const CoverageSummary = ({ summary }: { summary: any }) => {
+  const c = summary.coverage;
+  return (
+    <div className="text-xs text-muted-foreground space-y-1">
+      <p>
+        {summary.active ? 'Scan aktif' : 'Scan pasif (tidak menguji kerentanan secara aktif)'} · {summary.endpoints} endpoint
+        {summary.authenticated && ' · dengan login'}{summary.renderJs && ' · dengan JavaScript'}
+        {c && ` · ${c.parameters} parameter · ${c.requests} permintaan uji`}
+      </p>
+      {c?.limitReached && <p className="text-yellow-500">Batas permintaan tercapai; sebagian pengujian tidak dijalankan.</p>}
+      {c?.blocked > 0 && <p className="text-yellow-500">{c.blocked} permintaan ditolak target (403/406/429); hasil mungkin tidak lengkap.</p>}
+      {c && (
+        <details>
+          <summary className="cursor-pointer text-primary">Yang diuji dan dilewati ({c.skippedTotal} dilewati)</summary>
+          <ul className="mt-1 pl-4 list-disc">
+            {c.checks.map((check: any) => (
+              <li key={check.name}>{check.name}: {check.runs} pengujian{check.errors > 0 && `, ${check.errors} gagal`}</li>
+            ))}
+          </ul>
+          <ul className="mt-2 pl-4 list-disc font-mono break-all">
+            {c.skipped.map((s: any, i: number) => <li key={i}>{s.method} {s.url}: {s.reason}</li>)}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+};
+
 export const Scanner = () => {
   const [organizations, setOrganizations] = useState<any[]>([]);
   
@@ -15,6 +43,12 @@ export const Scanner = () => {
   const [endpoints, setEndpoints] = useState<any[]>([]);
   const [technologies, setTechnologies] = useState<any[]>([]);
   const [isScanning, setIsScanning] = useState(false);
+  const [active, setActive] = useState(false);
+  const [includePost, setIncludePost] = useState(false);
+  const [renderJs, setRenderJs] = useState(false);
+  const [loggedIn, setLoggedIn] = useState(false);
+  const [loggingIn, setLoggingIn] = useState(false);
+  const [secondLoggedIn, setSecondLoggedIn] = useState(false);
   const [subTab, setSubTab] = useState<'scans' | 'endpoints' | 'tech'>('scans');
 
   const loadOrganizations = async () => {
@@ -38,6 +72,7 @@ export const Scanner = () => {
   useEffect(() => {
     if (selectedTargetId) {
       loadTargetData(selectedTargetId);
+      window.electronAPI.getTargetSession(selectedTargetId).then(s => { setLoggedIn(s.authenticated); setSecondLoggedIn(s.second); });
     }
   }, [selectedTargetId]);
 
@@ -75,15 +110,51 @@ export const Scanner = () => {
 
   const handleStartScan = async () => {
     if (!selectedTargetId) return;
+    if (active && !confirm(
+      'Scan aktif mengirim muatan uji ke target.\n\nSaya pemilik target ini atau punya izin tertulis untuk mengujinya.' +
+      (includePost ? '\n\nPengujian POST/PUT/PATCH dapat membuat atau mengubah data. Gunakan lingkungan uji.' : '')
+    )) return;
     setIsScanning(true);
     try {
-      await window.electronAPI.startPassiveScan(selectedTargetId);
+      await window.electronAPI.startScan(selectedTargetId, { active, authorized: active, includePost: active && includePost, renderJs });
       await loadTargetData(selectedTargetId);
       setSubTab('scans');
     } catch (e: any) {
       alert('Scan failed: ' + e.message);
     } finally {
       setIsScanning(false);
+    }
+  };
+
+  const handleLogin = async () => {
+    setLoggingIn(true);
+    try {
+      if (loggedIn) {
+        await window.electronAPI.logoutTarget(selectedTargetId);
+        setLoggedIn(false);
+        setSecondLoggedIn(false);
+      } else {
+        const { authenticated } = await window.electronAPI.loginTarget(selectedTargetId);
+        setLoggedIn(authenticated);
+        if (!authenticated) alert('Tidak ada cookie atau token yang tersimpan. Pastikan login berhasil sebelum menutup jendela.');
+      }
+    } catch (e: any) {
+      alert('Login gagal: ' + e.message);
+    } finally {
+      setLoggingIn(false);
+    }
+  };
+
+  const handleSecondLogin = async () => {
+    setLoggingIn(true);
+    try {
+      const { authenticated } = await window.electronAPI.loginTarget(selectedTargetId, 2);
+      setSecondLoggedIn(authenticated);
+      if (!authenticated) alert('Login akun kedua belum berhasil.');
+    } catch (e: any) {
+      alert('Login gagal: ' + e.message);
+    } finally {
+      setLoggingIn(false);
     }
   };
 
@@ -104,6 +175,7 @@ export const Scanner = () => {
         <div>
           <h2 className="text-2xl font-bold tracking-tight">Pemindai & Penemuan Aset</h2>
           <p className="text-xs text-muted-foreground mt-1">Hierarki: Organisasi &gt; Proyek &gt; Aset &gt; Target URL</p>
+          <p className="text-xs text-muted-foreground mt-1">Scan dibatasi scope (kedalaman 3, maksimal 200 URL). Scan aktif hanya untuk target yang boleh Anda uji; tidak semua jenis kerentanan dapat dideteksi otomatis.</p>
         </div>
       </div>
 
@@ -189,11 +261,40 @@ export const Scanner = () => {
                   <button onClick={() => handleDeleteTarget(selectedTargetId)} disabled={isScanning} className="px-4 py-2 bg-red-500/10 text-red-500 border border-red-500/20 hover:bg-red-500/20 rounded font-medium text-sm disabled:opacity-50">
                     Hapus Target
                   </button>
-                  <button onClick={handleStartScan} disabled={isScanning} className="px-4 py-2 bg-primary text-primary-foreground rounded font-medium text-sm disabled:opacity-50">
+                  <button onClick={handleLogin} disabled={isScanning || loggingIn} className="px-4 py-2 bg-secondary text-secondary-foreground border border-border rounded font-medium text-sm disabled:opacity-50">
+                    {loggingIn ? 'Menunggu...' : loggedIn ? 'Hapus Sesi Login' : 'Login ke Target'}
+                  </button>
+                  {loggedIn && !secondLoggedIn && (
+                    <button onClick={handleSecondLogin} disabled={isScanning || loggingIn} className="px-4 py-2 bg-secondary text-secondary-foreground border border-border rounded font-medium text-sm disabled:opacity-50">
+                      Login Akun Kedua
+                    </button>
+                  )}
+                  {isScanning && (
+                    <button onClick={() => window.electronAPI.stopScan(selectedTargetId)} className="px-4 py-2 bg-red-600 text-white rounded font-medium text-sm">
+                      Hentikan
+                    </button>
+                  )}
+                  <button onClick={handleStartScan} disabled={isScanning || loggingIn} className="px-4 py-2 bg-primary text-primary-foreground rounded font-medium text-sm disabled:opacity-50">
                     {isScanning ? 'Memindai...' : 'Mulai Scan Baru'}
                   </button>
                 </div>
               </div>
+
+              <fieldset disabled={isScanning} className="flex flex-wrap gap-4 items-center mb-4 text-sm">
+                <label className="flex items-center gap-2">
+                  <input type="radio" name="scanType" checked={!active} onChange={() => setActive(false)} /> Pasif
+                </label>
+                <label className="flex items-center gap-2">
+                  <input type="radio" name="scanType" checked={active} onChange={() => setActive(true)} /> Aktif (uji kerentanan)
+                </label>
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={renderJs} onChange={e => setRenderJs(e.target.checked)} /> Jalankan JavaScript (React/Vue)
+                </label>
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={active && includePost} disabled={!active} onChange={e => setIncludePost(e.target.checked)} /> Uji POST/PUT/PATCH (bisa mengubah data)
+                </label>
+                {loggedIn && <span className="text-xs text-green-500">Sesi login aktif{secondLoggedIn && ' (2 akun: hak akses ikut diuji)'}, hilang saat aplikasi ditutup</span>}
+              </fieldset>
 
               <div className="flex border-b mb-4">
                 <button onClick={() => setSubTab('scans')} className={`px-4 py-2 text-sm font-medium border-b-2 ${subTab === 'scans' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground'}`}>
@@ -221,6 +322,8 @@ export const Scanner = () => {
                         </div>
                       </div>
                       
+                      {scan.summary && <CoverageSummary summary={JSON.parse(scan.summary)} />}
+
                       {scan.findings && scan.findings.length > 0 ? (
                         <div className="mt-4 space-y-2">
                           <h4 className="text-xs font-semibold text-muted-foreground uppercase">Temuan ({scan.findings.length})</h4>
@@ -283,6 +386,7 @@ export const Scanner = () => {
                       <div className="flex items-center gap-3">
                         <span className="font-mono text-xs px-2 py-1 bg-secondary rounded">{ep.method}</span>
                         <span className="font-mono truncate max-w-[300px]" title={ep.url}>{ep.url}</span>
+                        {ep.params && <span className="text-xs text-muted-foreground">{JSON.parse(ep.params).params.map((p: any) => p.name).join(', ')}</span>}
                       </div>
                       <span className="text-xs text-muted-foreground">{ep.source}</span>
                     </div>

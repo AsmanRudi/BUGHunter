@@ -64,6 +64,7 @@ import { registerAiHandlers } from './ipc/aiHandlers';
 import { registerLicenseHandlers } from './ipc/licenseHandlers';
 import { registerBenchmarkHandlers } from './ipc/benchmarkHandlers';
 import { db } from './db/db';
+import { addMissingColumns } from './db/addMissingColumns';
 
 import * as fs from 'fs';
 
@@ -84,6 +85,7 @@ async function runMigrations() {
     
     // Use $queryRaw to test the database connection
     await db.$queryRaw`SELECT 1`;
+    await addMissingColumns(db);
     console.log('[DB] Database connection successful.');
   } catch (err) {
     console.error('[DB] Failed to connect to database:', err);

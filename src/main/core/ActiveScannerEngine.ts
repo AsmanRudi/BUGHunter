@@ -1,63 +1,124 @@
 import { IActiveScanner } from './scanners/IActiveScanner';
-import { MockExampleScanner } from './scanners/MockExampleScanner';
+import { XssScanner } from './scanners/XssScanner';
+import { SqlInjectionScanner } from './scanners/SqlInjectionScanner';
+import { OpenRedirectScanner } from './scanners/OpenRedirectScanner';
+import { PathTraversalScanner } from './scanners/PathTraversalScanner';
+import { TemplateInjectionScanner } from './scanners/TemplateInjectionScanner';
+import { CorsScanner } from './scanners/CorsScanner';
+import { SensitiveFileScanner } from './scanners/SensitiveFileScanner';
+import { CommandInjectionScanner } from './scanners/CommandInjectionScanner';
+import { SsrfScanner } from './scanners/SsrfScanner';
+import { HeaderInjectionScanner } from './scanners/HeaderInjectionScanner';
+import { DomXssScanner } from './scanners/DomXssScanner';
+import { AccessControlScanner } from './scanners/AccessControlScanner';
 import { AsyncQueue } from './AsyncQueue';
-import { DiscoveredEndpoint } from './Crawler';
+import { DiscoveredEndpoint, EndpointParam, buildRequest, isRiskyUrl } from './endpoints';
 import { StandardFinding } from './FindingEngine';
-import { ScopeEngine, ScopeRule, ScanMode } from './ScopeEngine';
+import { ProbeClient, ProbeOptions, TESTED_METHODS } from './ProbeClient';
+import { ScopeRule, ScanMode } from './ScopeEngine';
+
+export interface ScanCoverage {
+  requests: number;
+  blocked: number;
+  limitReached: boolean;
+  parameters: number;
+  checks: { name: string; runs: number; errors: number }[];
+  skipped: { url: string; method: string; reason: string }[];
+}
+
+export interface ActiveScanOptions extends ProbeOptions {
+  concurrency?: number;
+  includePost?: boolean;
+}
+
+const STATIC_FILE = /\.(?:js|mjs|css|map|png|jpe?g|gif|svg|webp|ico|woff2?|ttf|mp4|pdf)$/i;
 
 export class ActiveScannerEngine {
-  private static scanners: IActiveScanner[] = [];
-  private static isInitialized = false;
-
-  public static initialize() {
-    if (this.isInitialized) return;
-    
-    // Register abstract/mock scanners here
-    this.scanners.push(new MockExampleScanner());
-    
-    this.isInitialized = true;
-  }
+  public static readonly scanners: IActiveScanner[] = [
+    XssScanner,
+    SqlInjectionScanner,
+    OpenRedirectScanner,
+    PathTraversalScanner,
+    TemplateInjectionScanner,
+    CorsScanner,
+    SensitiveFileScanner,
+    CommandInjectionScanner,
+    SsrfScanner,
+    HeaderInjectionScanner,
+    DomXssScanner,
+    AccessControlScanner
+  ];
 
   public static async analyze(
     endpoints: DiscoveredEndpoint[],
     rootUrl: string,
     mode: ScanMode,
     scopeRules: ScopeRule[],
-    concurrency: number = 5,
-    abortSignal?: AbortSignal
-  ): Promise<StandardFinding[]> {
-    this.initialize();
-    
-    const queue = new AsyncQueue(concurrency, abortSignal);
+    options: ActiveScanOptions = {}
+  ): Promise<{ findings: StandardFinding[]; coverage: ScanCoverage }> {
+    const { abortSignal } = options;
+    const client = new ProbeClient(rootUrl, mode, scopeRules, options);
+    const queue = new AsyncQueue(options.concurrency ?? 5, abortSignal);
     const findings: StandardFinding[] = [];
+    const skipped: ScanCoverage['skipped'] = [];
+    const checks = new Map(this.scanners.map(s => [s, { name: s.getName(), runs: 0, errors: 0 }]));
+    let parameters = 0;
+
+    const run = (scanner: IActiveScanner, endpoint: DiscoveredEndpoint, param?: EndpointParam) => {
+      queue.enqueue(async () => {
+        const check = checks.get(scanner)!;
+        try {
+          const result = await scanner.scan(endpoint, client, param);
+          check.runs++;
+          findings.push(...result.map(finding => ({
+            ...finding,
+            retest: { scanner: scanner.getName(), url: finding.url, endpoint, param, authenticated: !!options.session?.authenticated, secondAccount: client.hasSecondAccount }
+          })));
+        } catch (e: any) {
+          if (abortSignal?.aborted) return;
+          check.errors++;
+          console.error(`[ERROR] Scanner ${scanner.getName()} failed on ${endpoint.url}: ${e.message}`);
+        }
+      }).catch(() => {}); // Catch queue aborts
+    };
+
+    const byLevel = (level: IActiveScanner['level']) => this.scanners.filter(s => s.level === level && (s !== DomXssScanner || client.canExecute));
+
+    if (client.isAllowed(rootUrl)) {
+      const root = { url: new URL(rootUrl).href, method: 'GET', source: 'Target' };
+      byLevel('target').forEach(scanner => run(scanner, root));
+    }
 
     for (const endpoint of endpoints) {
-      if (abortSignal?.aborted) break;
-
-      // CRITICAL SECURITY BOUNDARY: TargetGuard must authorize every single endpoint
-      // before active scanners are allowed to touch it.
-      const isAuthorized = ScopeEngine.isAllowedTarget(endpoint.url, rootUrl, mode, scopeRules);
-      
-      if (!isAuthorized) {
-        console.warn(`[SECURITY] ActiveScannerEngine blocked out-of-scope endpoint: ${endpoint.url}`);
+      const reason = this.skipReason(endpoint, client, !!options.includePost);
+      if (reason) {
+        skipped.push({ url: endpoint.url, method: endpoint.method, reason });
         continue;
       }
-
-      for (const scanner of this.scanners) {
-        // Enqueue the scanning task for this specific plugin and endpoint
-        queue.enqueue(async () => {
-          if (abortSignal?.aborted) return;
-          try {
-            const result = await scanner.scan(endpoint, abortSignal);
-            findings.push(...result);
-          } catch (e: any) {
-            console.error(`[ERROR] Scanner ${scanner.getName()} failed on ${endpoint.url}: ${e.message}`);
-          }
-        }).catch(() => {}); // Catch queue aborts
+      if (endpoint.method === 'GET') byLevel('endpoint').forEach(scanner => run(scanner, endpoint));
+      for (const param of endpoint.params || []) {
+        parameters++;
+        byLevel('param').forEach(scanner => run(scanner, endpoint, param));
       }
     }
 
     await queue.waitUntilEmpty();
-    return findings;
+    return {
+      findings,
+      coverage: { requests: client.requests, blocked: client.blocked, limitReached: client.limitReached, parameters, checks: Array.from(checks.values()), skipped }
+    };
+  }
+
+  private static skipReason(endpoint: DiscoveredEndpoint, client: ProbeClient, includePost: boolean): string | null {
+    const { url } = buildRequest(endpoint);
+    if (endpoint.unsafe) return endpoint.unsafe;
+    // CRITICAL SECURITY BOUNDARY: ProbeClient checks scope again for every request.
+    if (!client.isAllowed(url)) return 'Di luar scope';
+    if (isRiskyUrl(url)) return 'Berisiko mengubah data atau mengakhiri sesi';
+    if (!TESTED_METHODS.includes(endpoint.method)) return `Metode ${endpoint.method} tidak diuji`;
+    if (endpoint.method !== 'GET' && !includePost) return `${endpoint.method} tidak diaktifkan`;
+    if (endpoint.method !== 'GET' && !endpoint.params?.length) return `Isi permintaan ${endpoint.method} tidak diketahui`;
+    if (STATIC_FILE.test(new URL(url).pathname)) return 'Berkas statis';
+    return null;
   }
 }

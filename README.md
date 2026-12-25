@@ -67,16 +67,44 @@ Everything runs locally — the database, scanner engines, findings, evidence, a
 - Two scan modes: **Full Target** (same-origin boundary) and **Strict Scope** (rule-based whitelist)
 
 ### Scanning Engine
-- **Passive Scanner**: Analyzes HTTP headers, cookies, CORS configuration, TLS certificates, and technology fingerprints from response data
-- **Crawler**: BFS-based recursive URL discovery with concurrency control, depth limiting, deduplication, and scope gating
-- **Active Scanner**: Modular plugin architecture for active checks against discovered endpoints
-- **Scope Guard**: Every network request passes through ScopeEngine before being dispatched
-- **Finding Engine**: Fingerprint-based deduplication, severity assignment, confidence scoring (CERTAIN / FIRM / TENTATIVE), evidence collection
-- **Risk Scoring**: Quantitative asset risk score based on active finding severities (CRITICAL=10, HIGH=7, MEDIUM=4, LOW=1, capped at 100)
+- **Passive Scanner**: HTTP headers, cookies, CORS, TLS certificates, technology fingerprints, exposed stack traces and directory listings, POST forms without an anti-CSRF token
+- **Crawler**: follows in-scope links, redirects, scripts and forms, keeping query parameters and form fields (depth 3, up to 200 URLs)
+- **Active Scanner**: opt-in, and only after you confirm you are authorized (see the table below)
+- **Login to Target**: you log in by hand in an isolated window; no password is stored, and the session is dropped when the app closes
+- **JavaScript rendering**: optional, for React/Vue pages; also records the API calls the page makes
+- **OpenAPI import**: imported endpoints and parameters are actively tested
+- **Stop button and coverage report**: each scan lists what was tested, what was skipped and why
+- **Scope Guard**: every scanner request is checked by ScopeEngine before it is sent
+- **Finding Engine**: fingerprint-based deduplication, confidence (CERTAIN / FIRM / TENTATIVE), evidence
+- **Risk Scoring**: CRITICAL=10, HIGH=7, MEDIUM=4, LOW=1, capped at 100
+
+#### Active checks
+
+| Check | How it is confirmed |
+|---|---|
+| Reflected XSS | The input becomes a real HTML element |
+| DOM XSS | The injected code runs in a browser (needs JavaScript rendering) |
+| SQL injection | Database error, true/false condition, or controlled time delay |
+| OS command injection | Computed `echo` output, or controlled time delay |
+| Server-side template injection | The template expression is evaluated |
+| Path traversal | A known system file is returned |
+| SSRF | Fetched content appears in the response |
+| HTTP header (CRLF) injection | A new response header is created |
+| Open redirect | `Location` points to an external test domain |
+| CORS | Arbitrary origin accepted with credentials |
+| Sensitive files | `.env`, `.git`, SQL dumps, `phpinfo`, `server-status` match their format |
+| Access control / IDOR | Compares responses between you, a visitor and a second account. Always verify manually |
+
+POST, PUT and PATCH requests are off by default. DELETE is never sent. Links and forms that look like logout, delete or payment are skipped, but this relies on names, so test on a staging environment.
+
+#### Not covered
+
+Known CVEs in outdated components, blind SSRF, stored XSS, XXE, file upload, deserialization, JWT/session weaknesses, race conditions and business logic. Login through popup windows is not supported. **A clean result does not mean the site is secure.**
 
 ### Vulnerability Management
-- Full vulnerability lifecycle: OPEN → IN_PROGRESS → RETEST_REQUIRED → VERIFIED → RESOLVED → FALSE_POSITIVE / ACCEPTED_RISK
-- Retest workflow with status toggling and audit comments
+- Finding statuses: OPEN, FIXED, STILL_PRESENT (and RESOLVED, FALSE_POSITIVE, ACCEPTED_RISK are left out of the risk score)
+- **Retest** runs the same check again and records an audit comment. It reports FIXED only when the endpoint answers normally and the problem is gone; otherwise the status is unchanged
+- A fixed finding that reappears in a new scan becomes STILL_PRESENT
 - Filter findings by severity
 - Evidence storage with sensitive data redaction
 
@@ -103,10 +131,8 @@ Everything runs locally — the database, scanner engines, findings, evidence, a
 - License expiry tracking
 
 ### OWASP Benchmark
-- Built-in benchmark evaluator to measure scanner True Positive / False Positive / False Negative rates
-- Category-level breakdown (Command Injection, SQL Injection, XSS, Path Traversal)
-- Performance metrics: execution duration and heap memory delta
-- Restricted to ADMIN and OWNER roles
+- Benchmark integration is not yet implemented; no TP/FP/FN accuracy scores are currently available
+- Do not use simulated or placeholder metrics to evaluate scanner coverage
 
 ### Electron Hardening
 - `contextIsolation: true` — renderer process isolated from Node.js
@@ -223,8 +249,10 @@ BUGHunter/
 │   │       ├── ReportEngine.ts, ReportingEngine.ts, BenchmarkEngine.ts
 │   │       ├── LicenseEngine.ts, OpenApiParser.ts, CryptoEngine.ts
 │   │       ├── VerificationEngine.ts, AsyncQueue.ts
-│   │       ├── analyzers/     # Passive analyzers (Header, Cookie, CORS, TLS, Tech)
-│   │       └── scanners/      # Active scanner plugins (IActiveScanner interface)
+│   │       ├── ProbeClient.ts, RetestEngine.ts, endpoints.ts, csrf.ts
+│   │       ├── analyzers/     # Passive analyzers
+│   │       └── scanners/      # Active checks (IActiveScanner interface)
+│   │   └── scan/              # BrowserSession: target login and JavaScript rendering
 │   └── renderer/              # React UI (Electron Renderer)
 │       ├── index.tsx          # React entry point
 │       ├── App.tsx            # Main layout (sidebar nav, header, tab routing)
@@ -265,6 +293,11 @@ cd BUGHunter
 npm install
 ```
 On first install, the `postinstall` script automatically runs `prisma generate` to produce the Prisma Client.
+
+The database is not part of the repository. Create it once:
+```bash
+npx prisma db push
+```
 
 ## Running the Project
 
@@ -337,11 +370,13 @@ Target       │ Target URLs with hostname, protocol, port, scope status, tags
 Scope        │ Scope definition per project
 ScopeRule    │ IN_SCOPE / OUT_OF_SCOPE pattern rules (wildcard + path support)
 Scan         │ Scan records linked to targets (RUNNING / COMPLETED / FAILED / CANCELLED)
-Finding      │ Vulnerability findings with fingerprint, severity, confidence, status, evidence
+Finding      │ Vulnerability findings with fingerprint, severity, confidence, status, evidence, retest data
 FindingComment │ Audit comments on findings (retest logs, etc.)
-Endpoint     │ Discovered endpoints (URL, method, source)
+Endpoint     │ Discovered endpoints (URL, method, source, parameter names)
 Technology   │ Detected technologies with confidence level
 ```
+Databases from earlier versions get the new nullable columns (`Scan.summary`, `Finding.retest`, `Endpoint.params`) automatically at startup; existing rows are kept. Retest data may contain parameter values from the target and is never exported in reports.
+
 All relationships use Prisma foreign key constraints with `onDelete: Cascade`. Finding deduplication uses unique constraint on `[targetId, fingerprint]`.
 
 
@@ -370,19 +405,21 @@ All relationships use Prisma foreign key constraints with `onDelete: Cascade`. F
 - **Strict Scope**: Only allows requests matching IN_SCOPE rules
 
 ### Scanning
-1. Navigate to **Scanner** page
-2. Select organization, project, asset, target
-3. Click **Jalankan Pemindaan** to start scan
-4. Scan pipeline: HTTP request → passive analysis → crawling → active scanning → dedup & storage → risk scoring
-5. View results in tabs: **Pemindaan** (scan history), **Endpoints** (discovered URLs), **Teknologi** (detected tech)
+1. Open **Scanner** and select organization, project, asset and target
+2. Optional: **Login ke Target** (log in, then close the window). For access-control checks also use **Login Akun Kedua**
+3. Choose **Pasif** or **Aktif**; optionally **Jalankan JavaScript** and **Uji POST/PUT/PATCH**
+4. Click **Mulai Scan Baru**; **Hentikan** stops it and keeps what was found
+5. See **Riwayat Scan** (findings and coverage), **Endpoints** and **Teknologi**
 
-**Import OpenAPI:** Use "Import OpenAPI (JSON)" button to parse OpenAPI v2/v3 files.
+**Import OpenAPI:** on the Endpoints tab, import an OpenAPI v2/v3 JSON file, then run an active scan.
+
+The delay between requests is set in **Settings** (default 500 ms), so large active scans take a while.
 
 ### Findings & Reports
 1. Go to **Findings** page
 2. Filter by severity (ALL, CRITICAL, HIGH, MEDIUM, LOW, INFORMATIONAL)
 3. Each finding shows: title, severity, confidence, status, description, evidence, timestamp
-4. **Retest**: Update finding status with audit comment
+4. **Retest**: run the check again (log in first if the finding was found while logged in)
 5. **AI Analysis**: Click "✨ AI Analysis" for automated analysis (requires API key)
 6. **Generate Report**: Select project, click "Generate Report" for Markdown export
 
@@ -420,7 +457,7 @@ The **ScopeEngine** is the central gatekeeper for every network request:
 - **FULL_TARGET mode**: Uses `isSameOrigin()` to verify target matches original origin (protocol + hostname + port)
 - **STRICT_SCOPE mode**: Evaluates URLs against IN_SCOPE/OUT_OF_SCOPE rules using proper URL parsing. OUT_OF_SCOPE takes priority.
 
-Scope check runs at multiple points: initial HTTP request, crawler URL fetch, active scanner endpoint.
+Scope is checked for the initial request, every crawled URL and redirect, and every active test request. While rendering JavaScript, out-of-scope data requests and all non-GET requests are blocked; scripts, styles and images may still load from other hosts, as in a normal browser. The login window behaves like a normal browser.
 
 ### Electron Hardening
 
@@ -434,12 +471,15 @@ Scope check runs at multiple points: initial HTTP request, crawler URL fetch, ac
 | Window Creation | `setWindowOpenHandler` denies new windows |
 | Sensitive Data | Encrypted via Electron `safeStorage` (DPAPI/Keychain) |
 | Passwords | scrypt-sync hashing with random salt |
-| Reports | Sensitive tokens/passwords/cookies redacted in exports |
+| Reports | Sensitive tokens/passwords/cookies redacted; content from the target is HTML-escaped |
 
 ### Safe Scanning Boundaries
-**Does NOT include:** exploitation, brute force, DoS, malware, mass Internet scanning.
+**Does not include:** data extraction, brute force, DoS, malware, mass Internet scanning.
 
-**Focuses on:** passive analysis, safe active checks, attack surface mapping, misconfiguration detection, information disclosure, API inventory, evidence collection, report generation.
+Active checks do send real attack payloads. To prove a flaw they may read a system file (such as `/etc/passwd`), run `echo` or `sleep` on the server, or add a database delay.
+
+### Legal and Logging
+Every request, passive or active, is normally recorded in the target's server, firewall or CDN logs with your IP address, and active payloads look like an attack. **Only test systems you own or have written permission to test.** Unauthorized access is a crime (in Indonesia, UU ITE Article 30). The app does not try to hide its activity.
 
 ## Testing
 
@@ -456,13 +496,14 @@ npx vitest run
 - **Crawler**: Queue dedup, concurrency, depth limiting
 - **FindingEngine**: Fingerprint generation, merge/dedup
 - **ReportEngine**: Markdown report generation
-- **BenchmarkEngine**: Performance tracking, OWASP benchmark simulation
+- **BenchmarkEngine**: Performance tracking; OWASP accuracy benchmark is not yet implemented
 - **AsyncQueue**: Concurrency, pause/resume, abort handling
+- **Test lab** (`tests/lab`): the active checks against a local, deliberately vulnerable app with safe counterparts. Command injection, time-based SQL injection and header injection are simulated there, so these numbers are not real-world accuracy
 
 ### Pre-PR Quality Gates
 ```bash
-npm run lint
 npx tsc --noEmit
+npx tsc -p tsconfig.main.json --noEmit
 npx vitest run
 npm run build
 ```
@@ -476,8 +517,6 @@ BugHunter Local Pro follows a 28-phase development roadmap for the commercial de
 - **Phase 9–14**: Active Scanner, Vulnerability Lifecycle, Asset Management, Risk Scoring, Report Engine (HTML/JSON/PDF/Markdown), Retest Engine
 - **Phase 15–19**: OpenAPI Parsing, Team + RBAC, AI Security Analyst, Billing & License Management
 - **Phase 21–26**: Electron Production Build, Benchmark Engine, Performance Optimization, Security Hardening
-
-See [ROADMAP.md](ROADMAP.md) for full phase breakdown.
 
 ## Contributing
 

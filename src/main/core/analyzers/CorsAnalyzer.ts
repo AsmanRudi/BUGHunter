@@ -4,7 +4,7 @@ import { AxiosResponse } from 'axios';
 import { URL } from 'url';
 
 export class CorsAnalyzer implements IPassiveAnalyzer {
-  analyze(response: AxiosResponse, targetUrl: URL): AnalyzerFinding[] {
+  analyze(response: Pick<AxiosResponse, 'headers'>, _targetUrl: URL): AnalyzerFinding[] {
     const findings: AnalyzerFinding[] = [];
     const headers = response.headers;
     if (!headers) return findings;
@@ -14,23 +14,13 @@ export class CorsAnalyzer implements IPassiveAnalyzer {
 
     if (allowOrigin === '*' && allowCredentials === 'true') {
       findings.push({
-        title: 'Insecure CORS Configuration',
-        severity: 'HIGH',
-        confidence: 'CERTAIN',
-        status: 'POTENTIAL',
-        description: 'The server returns Access-Control-Allow-Origin: * along with Access-Control-Allow-Credentials: true. This is extremely dangerous as it allows any origin to make authenticated cross-origin requests.',
-        remediation: 'Restrict Access-Control-Allow-Origin to specific trusted domains. Never use the wildcard (*) if Access-Control-Allow-Credentials is true.',
-        evidence: `Access-Control-Allow-Origin: *\nAccess-Control-Allow-Credentials: true`
-      });
-    } else if (allowOrigin === '*') {
-      findings.push({
-        title: 'Permissive CORS Configuration',
-        severity: 'LOW',
+        title: 'Invalid CORS Credentials/Wildcard Combination',
+        severity: 'INFORMATIONAL',
         confidence: 'FIRM',
         status: 'POTENTIAL',
-        description: 'The server returns Access-Control-Allow-Origin: *. While not inherently vulnerable unless sensitive data or state-changing actions are exposed, it allows any website to read responses from this endpoint.',
-        remediation: 'Consider restricting CORS to trusted domains only, especially if this endpoint handles sensitive information.',
-        evidence: `Access-Control-Allow-Origin: *`
+        description: 'The response combines Access-Control-Allow-Origin: * with Access-Control-Allow-Credentials: true. Browsers reject wildcard origins for credentialed CORS responses, so this combination alone does not demonstrate cross-origin data access.',
+        remediation: 'If credentialed cross-origin access is required, return an explicitly allowlisted origin and set Vary: Origin.',
+        evidence: `Access-Control-Allow-Origin: *\nAccess-Control-Allow-Credentials: true`
       });
     }
 

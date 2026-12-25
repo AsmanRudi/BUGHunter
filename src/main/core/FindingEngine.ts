@@ -1,4 +1,15 @@
 import * as crypto from 'crypto';
+import type { DiscoveredEndpoint, EndpointParam } from './endpoints';
+
+/** What is needed to run the same active check again. */
+export interface RetestInfo {
+  scanner: string; // 'passive' or an active scanner name
+  url: string;
+  endpoint: DiscoveredEndpoint;
+  param?: EndpointParam;
+  authenticated: boolean;
+  secondAccount?: boolean;
+}
 
 export interface StandardFinding {
   title: string;
@@ -11,6 +22,8 @@ export interface StandardFinding {
   url: string;
   method?: string;
   parameter?: string;
+  fingerprintScope?: 'TARGET' | 'ENDPOINT';
+  retest?: RetestInfo;
 }
 
 export class FindingEngine {
@@ -25,7 +38,9 @@ export class FindingEngine {
       // but usually we include hostname. Let's include hostname+path but discard random query vals for the hash if needed.
       // For now, full exact URL without fragments).
       const parsedUrl = new URL(finding.url);
-      path = parsedUrl.origin + parsedUrl.pathname; 
+      path = finding.fingerprintScope === 'TARGET'
+        ? parsedUrl.origin
+        : parsedUrl.origin + parsedUrl.pathname;
     } catch (e) {
       path = finding.url;
     }

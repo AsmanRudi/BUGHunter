@@ -23,6 +23,26 @@ describe('FindingEngine', () => {
     expect(hash1).not.toBe(hash2);
   });
 
+  it('should group target-wide passive findings across endpoint paths', () => {
+    const finding: StandardFinding = {
+      title: 'Missing X-Content-Type-Options',
+      severity: 'INFORMATIONAL',
+      confidence: 'CERTAIN',
+      status: 'CONFIRMED',
+      description: '',
+      url: 'https://example.com/partner',
+      fingerprintScope: 'TARGET'
+    };
+
+    const otherPath = {
+      ...finding,
+      url: 'https://example.com/'
+    };
+
+    expect(FindingEngine.generateFingerprint(finding))
+      .toBe(FindingEngine.generateFingerprint(otherPath));
+  });
+
   it('should generate different fingerprints for different parameters', () => {
     const finding1: StandardFinding = {
       title: 'XSS',

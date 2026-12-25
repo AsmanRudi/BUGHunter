@@ -14,10 +14,6 @@ export const Settings = () => {
   const [licenseStatus, setLicenseStatus] = useState<any>(null);
   const [inputLicenseKey, setInputLicenseKey] = useState('');
   
-  // Benchmark State
-  const [benchmarking, setBenchmarking] = useState(false);
-  const [benchmarkResult, setBenchmarkResult] = useState<any>(null);
-  
   const [selectedUserId, setSelectedUserId] = useState<string>('');
   const [assignments, setAssignments] = useState<any[]>([]);
   const [selectedOrgToAssign, setSelectedOrgToAssign] = useState('');
@@ -140,23 +136,6 @@ export const Settings = () => {
       setInputLicenseKey('');
     } else {
       alert('Gagal: ' + res.reason);
-    }
-  };
-
-  const handleRunBenchmark = async () => {
-    setBenchmarking(true);
-    setBenchmarkResult(null);
-    try {
-      const res = await window.electronAPI.runBenchmark('http://localhost:8080/owasp-benchmark');
-      if (res.success) {
-        setBenchmarkResult(res.results);
-      } else {
-        alert('Gagal menjalankan benchmark: ' + res.reason);
-      }
-    } catch (e: any) {
-      alert('Error: ' + e.message);
-    } finally {
-      setBenchmarking(false);
     }
   };
 
@@ -415,64 +394,13 @@ export const Settings = () => {
       )}
 
       {activeTab === 'benchmark' && (
-        <div className="p-6 border rounded-lg bg-card max-w-4xl space-y-6">
+        <div className="p-6 border rounded-lg bg-card max-w-4xl">
           <div className="border-b pb-4">
             <h3 className="font-semibold text-lg mb-2">OWASP Benchmark Evaluator</h3>
-            <p className="text-sm text-muted-foreground">
-              Jalankan simulasi tes akurasi dan performa deteksi terhadap target OWASP Benchmark lokal Anda. Ini akan menilai seberapa banyak metrik True Positive (TP) dan False Positive (FP) yang dicatat oleh mesin *scanner*.
+            <p className="text-sm text-muted-foreground" role="status">
+              Belum tersedia. BugHunter belum menjalankan dataset OWASP Benchmark yang nyata, sehingga skor True Positive, False Positive, dan False Negative belum dapat dilaporkan.
             </p>
           </div>
-          
-          <button 
-            onClick={handleRunBenchmark} 
-            disabled={benchmarking}
-            className="px-6 py-3 bg-purple-600 hover:bg-purple-700 text-white rounded font-bold shadow disabled:opacity-50 flex items-center gap-2"
-          >
-            {benchmarking ? 'Mengevaluasi Mesin Pemindai...' : '🚀 Jalankan Benchmark Sekarang'}
-          </button>
-          
-          {benchmarkResult && (
-            <div className="mt-8 space-y-6 animate-in fade-in slide-in-from-bottom-4">
-              <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-                <div className="p-4 bg-background border rounded shadow-sm text-center">
-                  <div className="text-sm text-muted-foreground mb-1">Durasi Evaluasi</div>
-                  <div className="text-xl font-bold">{benchmarkResult.durationMs.toFixed(0)} ms</div>
-                </div>
-                <div className="p-4 bg-background border rounded shadow-sm text-center">
-                  <div className="text-sm text-muted-foreground mb-1">Memory Delta</div>
-                  <div className="text-xl font-bold">{benchmarkResult.memoryDeltaMB} MB</div>
-                </div>
-                <div className="p-4 bg-green-500/10 border border-green-500/20 rounded shadow-sm text-center">
-                  <div className="text-sm text-green-600 mb-1">True Positive (Akurasi)</div>
-                  <div className="text-xl font-bold text-green-700">{benchmarkResult.score.truePositives}</div>
-                </div>
-                <div className="p-4 bg-red-500/10 border border-red-500/20 rounded shadow-sm text-center">
-                  <div className="text-sm text-red-600 mb-1">False Positive (Noise)</div>
-                  <div className="text-xl font-bold text-red-700">{benchmarkResult.score.falsePositives}</div>
-                </div>
-                <div className="p-4 bg-orange-500/10 border border-orange-500/20 rounded shadow-sm text-center">
-                  <div className="text-sm text-orange-600 mb-1">False Negative (Missed)</div>
-                  <div className="text-xl font-bold text-orange-700">{benchmarkResult.score.falseNegatives}</div>
-                </div>
-              </div>
-              
-              <div>
-                <h4 className="font-semibold mb-3">Rincian per Kategori Serangan</h4>
-                <div className="grid md:grid-cols-2 gap-4">
-                  {Object.entries(benchmarkResult.categories).map(([cat, stats]: any) => (
-                    <div key={cat} className="p-3 bg-secondary/30 border rounded flex justify-between items-center">
-                      <span className="font-medium text-sm">{cat}</span>
-                      <div className="flex gap-4 text-sm font-mono">
-                        <span className="text-green-600">TP: {stats.tp}%</span>
-                        <span className="text-red-600">FP: {stats.fp}%</span>
-                        <span className="text-orange-600">FN: {stats.fn}%</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
         </div>
       )}
     </div>

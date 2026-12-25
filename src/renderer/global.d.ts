@@ -17,7 +17,11 @@ declare global {
       deleteTarget: (id: string) => Promise<any>;
       addScopeRule: (data: { scopeId: string; type: string; pattern: string }) => Promise<any>;
       deleteScopeRule: (id: string) => Promise<any>;
-      startPassiveScan: (targetId: string) => Promise<any>;
+      startScan: (targetId: string, options: { active: boolean; authorized: boolean; includePost: boolean; renderJs: boolean }) => Promise<{ success: boolean; scanId?: string; status: string }>;
+      stopScan: (targetId: string) => Promise<void>;
+      loginTarget: (targetId: string, account?: number) => Promise<{ authenticated: boolean }>;
+      logoutTarget: (targetId: string) => Promise<void>;
+      getTargetSession: (targetId: string) => Promise<{ authenticated: boolean; second: boolean }>;
       getScanResults: (targetId: string) => Promise<any[]>;
       deleteScan: (scanId: string) => Promise<any>;
       getTargetEndpoints: (targetId: string) => Promise<any[]>;
@@ -28,7 +32,7 @@ declare global {
       exportReport: (scanId: string, format: 'json' | 'html' | 'pdf') => Promise<{ success: boolean; filePath?: string; reason?: string }>;
       generateReport: (projectId: string) => Promise<{ success: boolean; filePath?: string; reason?: string }>;
       getAllFindings: () => Promise<any[]>;
-      retestFinding: (findingId: string, status: string) => Promise<{ success: boolean; data?: any; reason?: string }>;
+      retestFinding: (findingId: string) => Promise<{ success: boolean; status?: string; reason?: string }>;
       importOpenApi: (targetId: string, jsonString: string) => Promise<{ success: boolean; count?: number; reason?: string }>;
       analyzeFinding: (findingId: string) => Promise<{ success: boolean; analysis?: string; reason?: string }>;
       

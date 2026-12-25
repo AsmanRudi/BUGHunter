@@ -1,0 +1,203 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "./generated/client"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:../data/database.db"
+}
+
+model UserSettings {
+  id              String   @id @default(cuid())
+  theme           String   @default("dark")
+  globalScanDelay Int      @default(500)
+  sensitiveData   String?
+  reportTitle     String   @default("BugHunter Pro - Scan Report")
+  reportLogo      String? // Stores base64 string
+  openAiApiKey    String? // For AI Analyst feature
+  licenseKey      String?
+  licenseType     String   @default("FREE") // FREE, PRO, ENTERPRISE
+  licenseExpiry   DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model User {
+  id        String   @id @default(cuid())
+  username  String   @unique
+  password  String   // Hashed using scryptSync
+  role      String   @default("ANALYST") // OWNER, ADMIN, ANALYST, VIEWER
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organizations UserOrganization[]
+}
+
+model Organization {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  projects    Project[]
+  users       UserOrganization[]
+}
+
+model UserOrganization {
+  id             String   @id @default(cuid())
+  userId         String
+  organizationId String
+  createdAt      DateTime @default(now())
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  
+  @@unique([userId, organizationId])
+}
+
+model Project {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String
+  description    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  scanMode       String   @default("FULL_TARGET") // "FULL_TARGET" | "STRICT_SCOPE"
+  
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  assets         Asset[]
+  scope          Scope?
+}
+
+model Asset {
+  id          String   @id @default(cuid())
+  projectId   String
+  name        String
+  type        String   @default("WEB") // WEB, NETWORK, MOBILE
+  environment String?  @default("PRODUCTION") // PRODUCTION, STAGING, LAB
+  riskScore   Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  targets     Target[]
+}
+
+model Target {
+  id                String   @id @default(cuid())
+  assetId           String
+  url               String
+  hostname          String
+  protocol          String
+  port              Int
+  environment       String?
+  authorizationNotes String?
+  scopeStatus       String   @default("IN_SCOPE")
+  tags              String?
+  notes             String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  scans             Scan[]
+  endpoints         Endpoint[]
+  technologies      Technology[]
+  findings          Finding[]
+
+  asset Asset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+}
+
+model Scope {
+  id        String   @id @default(cuid())
+  projectId String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  rules     ScopeRule[]
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+model ScopeRule {
+  id        String   @id @default(cuid())
+  scopeId   String
+  type      String   // "IN_SCOPE" | "OUT_OF_SCOPE"
+  pattern   String   // The domain or path pattern, e.g., "*.example.com", "example.com"
+  createdAt DateTime @default(now())
+
+  scope     Scope @relation(fields: [scopeId], references: [id], onDelete: Cascade)
+}
+
+model Scan {
+  id        String   @id @default(cuid())
+  targetId  String
+  status    String   @default("RUNNING") // RUNNING, COMPLETED, FAILED, CANCELLED
+  summary   String?  // JSON: what was tested and skipped
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  target    Target @relation(fields: [targetId], references: [id], onDelete: Cascade)
+  findings  Finding[]
+}
+
+model Finding {
+  id          String   @id @default(cuid())
+  scanId      String
+  targetId    String
+  title       String
+  fingerprint String?  // unique identifier per vulnerability (e.g., hash of title + url + param)
+  severity    String   // INFORMATIONAL, LOW, MEDIUM, HIGH, CRITICAL
+  confidence  String   @default("CERTAIN") // CERTAIN, FIRM, TENTATIVE
+  status      String   @default("OPEN")    // OPEN, IN_PROGRESS, RETEST_REQUIRED, VERIFIED, RESOLVED, ACCEPTED_RISK, FALSE_POSITIVE
+  description String
+  remediation String?
+  evidence    String?
+  retest      String?  // JSON RetestInfo; local only, never exported
+  assignedTo  String?
+  dueDate     DateTime?
+  tags        String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt @default(now())
+
+  scan        Scan     @relation(fields: [scanId], references: [id], onDelete: Cascade)
+  target      Target   @relation(fields: [targetId], references: [id], onDelete: Cascade)
+  comments    FindingComment[]
+
+  @@unique([targetId, fingerprint])
+}
+
+model FindingComment {
+  id          String   @id @default(cuid())
+  findingId   String
+  content     String
+  author      String   @default("System")
+  createdAt   DateTime @default(now())
+
+  finding     Finding  @relation(fields: [findingId], references: [id], onDelete: Cascade)
+}
+
+model Endpoint {
+  id        String   @id @default(cuid())
+  targetId  String
+  url       String
+  method    String   @default("GET")
+  source    String?  // e.g., "Crawler", "Robots.txt"
+  params    String?  // JSON { params, bodyType }
+  createdAt DateTime @default(now())
+
+  target    Target @relation(fields: [targetId], references: [id], onDelete: Cascade)
+
+  @@unique([targetId, url, method])
+}
+
+model Technology {
+  id          String   @id @default(cuid())
+  targetId    String
+  name        String
+  confidence  String   // HIGH, MEDIUM, LOW
+  evidence    String?
+  createdAt   DateTime @default(now())
+
+  target      Target @relation(fields: [targetId], references: [id], onDelete: Cascade)
+
+  @@unique([targetId, name])
+}

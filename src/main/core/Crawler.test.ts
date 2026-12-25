@@ -25,11 +25,37 @@ describe('Crawler', () => {
 
     // maxDepth = 1, so it should fetch root, find page1, fetch page1, find page2.
     // It should not fetch page2 because depth limit prevents queuing page2.
-    const results = await Crawler.crawl('https://example.com', 'FULL_TARGET', [], 1, 10);
+    const analyzedUrls: string[] = [];
+    const results = await Crawler.crawl(
+      'https://example.com',
+      'FULL_TARGET',
+      [],
+      1,
+      10,
+      5,
+      undefined,
+      (_response, url) => analyzedUrls.push(url)
+    );
     
     expect(axios.get).toHaveBeenCalledTimes(2);
     expect(results.some(r => r.url === 'https://example.com/page2')).toBe(true);
     expect(results.some(r => r.url === 'https://example.com/page3')).toBe(false);
+    expect(analyzedUrls).toEqual(['https://example.com', 'https://example.com/page1']);
+    expect(axios.get).toHaveBeenCalledWith(
+      'https://example.com',
+      expect.objectContaining({ maxRedirects: 0 })
+    );
+  });
+
+  it('should not fetch a root target outside strict scope', async () => {
+    const results = await Crawler.crawl(
+      'https://outside.example',
+      'STRICT_SCOPE',
+      [{ type: 'IN_SCOPE', pattern: 'allowed.example' }]
+    );
+
+    expect(results).toEqual([]);
+    expect(axios.get).not.toHaveBeenCalled();
   });
 
   it('should abort crawl if AbortSignal is triggered', async () => {

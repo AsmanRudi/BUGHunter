@@ -21,7 +21,7 @@ export class RiskEngine {
           assetId: assetId
         },
         status: {
-          notIn: ['RESOLVED', 'FALSE_POSITIVE', 'ACCEPTED_RISK']
+          notIn: ['FIXED', 'RESOLVED', 'FALSE_POSITIVE', 'ACCEPTED_RISK']
         }
       }
     });

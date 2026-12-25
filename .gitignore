@@ -6,3 +6,16 @@ ROADMAP.md
 SECURITY_NOTES.md
 SECURITY.md
 testing.md
+
+# Local data, build output and scratch files
+data/
+dist/
+release/
+prisma/generated/
+.llm-chat-history/
+scratch/
+*.log
+.env*
+/check*.js
+/test-*.js
+/Security_Assessment_Report.md

@@ -26,7 +26,7 @@ export function registerReportHandlers() {
     if (!scan) throw new Error('Scan not found');
 
     // 2. Format Data & Redact
-    const redactedFindings = scan.findings.map(f => ({
+    const redactedFindings = scan.findings.map(({ retest: _retest, ...f }) => ({
       ...f,
       evidence: ReportEngine.redactEvidence(f.evidence || '')
     }));
@@ -62,12 +62,15 @@ export function registerReportHandlers() {
     if (format === 'json') {
       content = JSON.stringify(reportData, null, 2);
     } else {
+      // Titles, evidence and URLs come from the scanned site and may contain markup.
+      const esc = (value: unknown) => String(value ?? '')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
       content = `
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>${reportTitle}</title>
+  <title>${esc(reportTitle)}</title>
   <style>
     body { font-family: -apple-system, system-ui, sans-serif; margin: 40px; color: #333; }
     .header { display: flex; align-items: center; border-bottom: 2px solid #e5e7eb; padding-bottom: 20px; margin-bottom: 20px; }
@@ -91,28 +94,28 @@ export function registerReportHandlers() {
 </head>
 <body>
   <div class="header">
-    ${reportLogo ? `<img src="${reportLogo}" alt="Logo" />` : ''}
-    <h1>${reportTitle}</h1>
+    ${reportLogo ? `<img src="${esc(reportLogo)}" alt="Logo" />` : ''}
+    <h1>${esc(reportTitle)}</h1>
   </div>
   <div class="meta">
-    <p><strong>Project:</strong> ${reportData.project}</p>
-    <p><strong>Target:</strong> ${reportData.target}</p>
+    <p><strong>Project:</strong> ${esc(reportData.project)}</p>
+    <p><strong>Target:</strong> ${esc(reportData.target)}</p>
     <p><strong>Scan Date:</strong> ${new Date(reportData.scanDate).toLocaleString()}</p>
     <p><strong>Total Findings:</strong> ${reportData.totalFindings}</p>
   </div>
   
   <h2>Vulnerabilities Identified</h2>
   ${reportData.findings.map(f => `
-    <div class="finding ${f.severity}">
+    <div class="finding ${esc(f.severity)}">
       <div style="margin-bottom: 10px;">
-        <span class="badge bg-${f.severity}">${f.severity}</span>
-        <span class="badge" style="background:#6b7280">${f.confidence}</span>
-        <span class="badge" style="background:#4b5563">${f.status}</span>
-        <strong style="font-size: 18px;">${f.title}</strong>
+        <span class="badge bg-${esc(f.severity)}">${esc(f.severity)}</span>
+        <span class="badge" style="background:#6b7280">${esc(f.confidence)}</span>
+        <span class="badge" style="background:#4b5563">${esc(f.status)}</span>
+        <strong style="font-size: 18px;">${esc(f.title)}</strong>
       </div>
-      <p><strong>Description:</strong><br/>${f.description}</p>
-      ${f.remediation ? `<p><strong>Remediation:</strong><br/>${f.remediation}</p>` : ''}
-      ${f.evidence ? `<strong>Evidence:</strong><div class="evidence">${f.evidence}</div>` : ''}
+      <p><strong>Description:</strong><br/>${esc(f.description)}</p>
+      ${f.remediation ? `<p><strong>Remediation:</strong><br/>${esc(f.remediation)}</p>` : ''}
+      ${f.evidence ? `<strong>Evidence:</strong><div class="evidence">${esc(f.evidence)}</div>` : ''}
     </div>
   `).join('')}
   
@@ -124,7 +127,7 @@ export function registerReportHandlers() {
 
     // 6. Write to file or Print to PDF
     if (format === 'pdf') {
-      const win = new BrowserWindow({ show: false, webPreferences: { nodeIntegration: false } });
+      const win = new BrowserWindow({ show: false, webPreferences: { nodeIntegration: false, javascript: false } });
       await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(content)}`);
       const pdfBuffer = await win.webContents.printToPDF({
         printBackground: true,
