@@ -2,7 +2,8 @@
 import { ipcMain } from 'electron';
 import { db } from '../db/db';
 import { LicenseEngine } from '../core/LicenseEngine';
-import { activeSession } from './authHandlers';
+import { verifyLicense } from '../core/licenseKey';
+import { getMachineId } from '../core/machineId';
 
 export function registerLicenseHandlers() {
   ipcMain.handle('get-license-status', async () => {
@@ -15,7 +16,7 @@ export function registerLicenseHandlers() {
         type: entitlement.type,
         reason: entitlement.reason,
         licenseKey: settings?.licenseKey || null,
-        userRole: activeSession?.role || 'UNKNOWN'
+        machineId: getMachineId()
       };
     } catch (e: any) {
       return { success: false, reason: e.message };
@@ -24,9 +25,9 @@ export function registerLicenseHandlers() {
 
   ipcMain.handle('activate-license', async (_, key: string) => {
     try {
-      const check = LicenseEngine.validateKeyLocally(key);
-      if (!check.valid) {
-        return { success: false, reason: 'Lisensi tidak valid. Format harus PRO-xxxxx atau ENT-xxxxx' };
+      const license = verifyLicense(key, getMachineId());
+      if (!license) {
+        return { success: false, reason: 'Lisensi tidak valid, sudah kedaluwarsa, atau dibuat untuk komputer lain.' };
       }
 
       let settings = await db.userSettings.findFirst();
@@ -34,24 +35,21 @@ export function registerLicenseHandlers() {
         settings = await db.userSettings.create({ data: {} });
       }
 
-      // Expire in 1 year for mock simulation
-      const expiry = new Date();
-      expiry.setFullYear(expiry.getFullYear() + 1);
-
       await db.userSettings.update({
         where: { id: settings.id },
         data: {
-          licenseKey: key,
-          licenseType: check.type,
-          licenseExpiry: expiry
+          licenseKey: key.trim(),
+          licenseType: license.type,
+          licenseExpiry: new Date(license.expires)
         }
       });
 
-      return { success: true, type: check.type };
+      return { success: true, type: license.type };
     } catch (e: any) {
       return { success: false, reason: e.message };
     }
   });
+
   
   ipcMain.handle('check-project-limit', async () => {
     try {

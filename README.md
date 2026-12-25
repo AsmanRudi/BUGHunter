@@ -21,6 +21,15 @@ A professional desktop application for authorized security testers, bug bounty h
 
 ---
 
+## Lisensi PRO: Rp99.000 (Donasi)
+
+Versi gratis dibatasi 2 proyek. Dengan donasi **Rp99.000** (sekali bayar) Anda mendapat lisensi **PRO** tanpa batas proyek, berlaku seterusnya untuk **1 komputer**.
+
+Cara mendapatkannya:
+1. Salin **ID Komputer** dari **Pengaturan → Lisensi & Penagihan** di aplikasi.
+2. [Buat permintaan di GitHub Issues](https://github.com/AsmanRudi/BUGHunter/issues/new) berisi ID Komputer Anda. Penjual akan membalas dengan cara pembayaran. Halaman Issues bersifat publik, jadi jangan cantumkan data pribadi atau bukti transfer di sana.
+3. Setelah pembayaran diterima, tempel kunci lisensi yang dikirim ke kolom aktivasi.
+
 ## Table of Contents
 
 - [Overview](#overview)
@@ -126,8 +135,7 @@ Known CVEs in outdated components, blind SSRF, stored XSS, XXE, file upload, des
 - License tier enforcement (FREE limited to 2 projects; PRO and ENTERPRISE unlimited)
 
 ### Licensing
-- Offline license key validation (PRO-xxxxx / ENT-xxxxx format)
-- Role-based auto-enterprise bypass for OWNER and ADMIN
+- Offline license keys signed with Ed25519
 - License expiry tracking
 
 ### OWASP Benchmark
@@ -344,12 +352,32 @@ BugHunter Local Pro is a local-first application. It does **not** require a `.en
 
 ### License Keys
 
-License keys are entered through the Settings UI (License & Billing tab). Validation is performed locally:
-- **FREE**: Default tier, limited to 2 projects
-- **PRO**: Requires key prefix `PRO-` (minimum 10 characters)
-- **ENTERPRISE**: Requires key prefix `ENT-` (minimum 10 characters), or auto-granted to OWNER/ADMIN roles
+Lisensi diperiksa tanpa internet. Setiap kunci hanya berlaku di **satu komputer** dan sampai tanggal tertentu.
 
-Keys are stored encrypted. License expiry is tracked (mock simulation sets 1-year expiry on activation).
+| Tipe | Batas |
+|------|-------|
+| FREE | Maksimal 2 proyek |
+| PRO (donasi Rp99.000) / ENTERPRISE | Proyek tanpa batas |
+
+#### Untuk pembeli: cara aktivasi
+1. Buka aplikasi dan login.
+2. Buka **Pengaturan → Lisensi & Penagihan**.
+3. Salin **ID Komputer** (contoh: `A1B2-C3D4-E5F6-7890`). Klik kotaknya, lalu tekan `Ctrl+C`.
+4. Kirim ID Komputer, nama Anda, dan paket yang dibeli ke penjual.
+5. Tempel kunci lisensi dari penjual ke kolom aktivasi, lalu klik **Aktivasi**.
+
+Ganti komputer atau instal ulang Windows membuat ID berubah. Hubungi penjual untuk kunci baru.
+
+#### Untuk penjual: cara membuat kunci
+Jalankan di folder project, di komputer yang menyimpan kunci privat:
+```bash
+node scripts/license.js buat "Nama Pembeli" PRO 1200 A1B2-C3D4-E5F6-7890   # paket donasi Rp99.000
+```
+Urutannya: nama, tipe (`PRO` atau `ENT`), lama berlaku dalam bulan (`1200` = praktis selamanya), lalu ID Komputer pembeli. Kirim teks yang muncul kepada pembeli.
+
+- Kunci privat ada di `~/.bughunter/license-private.pem`. Cadangkan, dan jangan pernah dibagikan atau di-commit.
+- `node scripts/license.js keygen` hanya untuk membuat pasangan kunci pertama. Tempel kunci publiknya ke `src/main/core/licenseKey.ts`, lalu build ulang aplikasi.
+- Orang yang memiliki kode sumber tetap bisa menghapus pengecekan lisensi.
 
 
 ## Database
@@ -435,13 +463,13 @@ The delay between requests is set in **Settings** (default 500 ms), so large act
 
 ### Team & Licensing
 **Roles:**
-- **OWNER**: Full access, auto-ENTERPRISE, cannot be deleted if last
-- **ADMIN**: Full access, auto-ENTERPRISE
+- **OWNER**: Full access, cannot be deleted if last
+- **ADMIN**: Full access
 - **ANALYST**: Access to assigned organizations
 - **VIEWER**: Read-only access
 
 **License & Billing:**
-- View/activate license keys (PRO-xxxxx / ENT-xxxxx)
+- View/activate license keys
 - FREE tier limited to 2 projects
 
 **Benchmark (ADMIN/OWNER only):**

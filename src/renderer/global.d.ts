@@ -49,7 +49,7 @@ declare global {
       unassignUser: (userId: string, orgId: string) => Promise<{ success: boolean; reason?: string }>;
       
       // Licensing & Billing
-      getLicenseStatus: () => Promise<{ success: boolean; type?: string; reason?: string; licenseKey?: string; userRole?: string }>;
+      getLicenseStatus: () => Promise<{ success: boolean; type?: string; reason?: string; licenseKey?: string; machineId?: string }>;
       activateLicense: (key: string) => Promise<{ success: boolean; type?: string; reason?: string }>;
       checkProjectLimit: () => Promise<{ success: boolean; allowed?: boolean; reason?: string }>;
       

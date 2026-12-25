@@ -362,11 +362,6 @@ export const Settings = () => {
                   <span className="text-sm text-muted-foreground w-32">Catatan Sistem:</span>
                   <span className="text-sm">{licenseStatus.reason}</span>
                 </div>
-                {['OWNER', 'ADMIN'].includes(licenseStatus.userRole) && (
-                  <div className="mt-4 p-3 bg-purple-500/10 text-purple-500 border border-purple-500/20 rounded text-sm">
-                    ✨ Karena Anda login sebagai <b>{licenseStatus.userRole}</b>, Anda secara otomatis mendapatkan hak istimewa tipe ENTERPRISE secara global dan melewati semua limitasi lisensi (*Auto-Bypass*).
-                  </div>
-                )}
               </div>
             ) : (
               <div className="text-sm text-muted-foreground">Memuat status...</div>
@@ -375,11 +370,15 @@ export const Settings = () => {
 
           <div>
             <h3 className="font-semibold text-lg mb-2">Aktivasi Lisensi Baru</h3>
-            <p className="text-sm text-muted-foreground mb-4">Masukkan kunci lisensi Anda (Misal: PRO-12345 atau ENT-99999). Akun FREE maksimal hanya dapat membuat 2 proyek/klien.</p>
+            <p className="text-sm text-muted-foreground mb-4">Kirim ID Komputer di bawah ke penjual, lalu tempel kunci lisensi yang Anda terima. Akun FREE maksimal hanya dapat membuat 2 proyek/klien.</p>
+            <label className="block text-sm mb-4">
+              ID Komputer
+              <input readOnly value={licenseStatus?.machineId || ''} onFocus={e => e.target.select()} className="mt-1 w-full p-2 rounded bg-background border text-sm font-mono" />
+            </label>
             <form onSubmit={handleActivateLicense} className="flex gap-2">
               <input 
                 type="text" 
-                placeholder="PRO-XXXXX" 
+                placeholder="Kunci lisensi" 
                 value={inputLicenseKey} 
                 onChange={e => setInputLicenseKey(e.target.value)} 
                 className="flex-1 p-2 rounded bg-background border text-sm" 

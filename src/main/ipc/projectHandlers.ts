@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron';
 import { db } from '../db/db';
 import { activeSession } from './authHandlers';
+import { LicenseEngine } from '../core/LicenseEngine';
 
 export function registerProjectHandlers() {
   ipcMain.handle('get-organizations', async () => {
@@ -49,6 +50,9 @@ export function registerProjectHandlers() {
   });
 
   ipcMain.handle('create-project', async (_, data: { organizationId: string; name: string; description?: string }) => {
+    if (!(await LicenseEngine.canCreateProject())) {
+      throw new Error('Batas lisensi FREE: maksimal 2 proyek.');
+    }
     return await db.project.create({
       data: {
         organizationId: data.organizationId,

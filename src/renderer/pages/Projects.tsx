@@ -53,7 +53,7 @@ export const Projects = () => {
 
     const limitCheck = await window.electronAPI.checkProjectLimit();
     if (!limitCheck.success || !limitCheck.allowed) {
-      alert('Batas Lisensi Tercapai: Akun FREE maksimal hanya dapat membuat 2 proyek/klien. Silakan masuk sebagai ADMIN/OWNER atau tingkatkan (upgrade) lisensi Anda di Pengaturan.');
+      alert('Batas Lisensi Tercapai: Akun FREE maksimal hanya dapat membuat 2 proyek/klien. Silakan tingkatkan (upgrade) lisensi Anda di Pengaturan.');
       return;
     }
 
